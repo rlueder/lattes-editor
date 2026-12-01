@@ -70,6 +70,7 @@ describe('vigia do Lattes', () => {
   it.each([xsdUrl, pageUrl])('mantém falha para remoção em %s', async (target) => {
     for (const status of [404, 410]) {
       vi.resetModules();
+      process.exitCode = undefined;
       fetchMock.mockImplementation(async (url) =>
         String(url) === target ? new Response('', { status }) : normalResponse(String(url)),
       );
