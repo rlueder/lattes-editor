@@ -35,7 +35,7 @@ const MENU_URL = 'https://wwws.cnpq.br/cvlattesweb/PKG_MENU.menu';
 interface Check {
   detail: string;
   /**
-   * O CNPq não respondeu (erro de rede, 404 ou 5xx no Portal Memória), então
+   * O CNPq não respondeu (erro de rede, 403, 429 ou 5xx no Portal Memória), então
    * não dá para dizer se algo mudou. Não abre issue; aparece no resumo e como
    * aviso na execução.
    */
@@ -51,6 +51,9 @@ const TIMEOUT_MS = 60_000;
 const ATTEMPTS = 3;
 const RETRY_WAIT_MS = 5_000;
 
+/** Distingue falhas de transporte dos erros locais nas conferências. */
+class FetchError extends Error {}
+
 async function fetchBytes(url: string): Promise<{ bytes: Uint8Array; res: Response }> {
   for (let attempt = 1; ; attempt++) {
     try {
@@ -61,7 +64,7 @@ async function fetchBytes(url: string): Promise<{ bytes: Uint8Array; res: Respon
       });
       return { bytes: new Uint8Array(await res.arrayBuffer()), res };
     } catch (err) {
-      if (attempt >= ATTEMPTS) throw err;
+      if (attempt >= ATTEMPTS) throw new FetchError(describeError(err), { cause: err });
       await sleep(RETRY_WAIT_MS);
     }
   }
@@ -83,9 +86,8 @@ function describeError(err: unknown): string {
 /**
  * Uma conferência que estoura (DNS, TLS, timeout, arquivo local faltando)
  * vira linha no relatório, em vez de derrubar o script sem relatório
- * nenhum, que é justamente quando o vigia mais precisa falar. Com
- * `inconclusiveOnError`, o erro conta como "sem resposta" e não como
- * "mudou" (o Portal Memória recusa o runner do GitHub com frequência).
+ * nenhum. Nas conferências do Portal Memória, apenas erros de transporte
+ * contam como "sem resposta". Erros locais continuam causando falha.
  */
 async function guarded(
   name: string,
@@ -96,18 +98,18 @@ async function guarded(
     return await check();
   } catch (err) {
     return {
-      detail: `não deu para conferir (${describeError(err)})`,
-      inconclusive: inconclusiveOnError,
+      detail: `não deu para conferir (${describeError(err instanceof FetchError ? err.cause : err)})`,
+      inconclusive: inconclusiveOnError && err instanceof FetchError,
       name,
       ok: false,
     };
   }
 }
 
-/** Resposta sem sucesso do Portal Memória: não prova que o CNPq mexeu em algo. */
-const unanswered = (name: string, detail: string): Check => ({
-  detail: `${detail}; o navegador pode abrir mesmo assim, então isto não conta como mudança`,
-  inconclusive: true,
+/** Bloqueios e erros de servidor são inconclusivos; remoções exigem atenção. */
+const httpFailure = (name: string, detail: string, status: number): Check => ({
+  detail,
+  inconclusive: status === 403 || status === 429 || status >= 500,
   name,
   ok: false,
 });
@@ -117,7 +119,7 @@ const sha256 = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest(
 async function checkXsd(saveTo?: string): Promise<Check> {
   const local = new Uint8Array(readFileSync(XSD_LOCAL));
   const { bytes, res } = await fetchBytes(XSD_URL);
-  if (!res.ok) return unanswered('XSD publicado', `HTTP ${res.status} em ${XSD_URL}`);
+  if (!res.ok) return httpFailure('XSD publicado', `HTTP ${res.status} em ${XSD_URL}`, res.status);
   const same = sha256(bytes) === sha256(local);
   if (!same && saveTo) {
     mkdirSync(saveTo, { recursive: true });
@@ -135,7 +137,7 @@ async function checkXsd(saveTo?: string): Promise<Check> {
 async function checkXsdPage(): Promise<Check> {
   const { bytes, res } = await fetchBytes(EXTRACAO_URL);
   const html = new TextDecoder('utf-8').decode(bytes);
-  if (!res.ok) return unanswered('Página do Extrator', `HTTP ${res.status}`);
+  if (!res.ok) return httpFailure('Página do Extrator', `HTTP ${res.status}`, res.status);
   const hasMarker = html.includes(XSD_DATE_MARKER);
   const hasLink = html.includes(XSD_URL.replace('https://memoria.cnpq.br', ''));
   const said = /atualizado em [^)<]*/.exec(html)?.[0];
@@ -185,6 +187,7 @@ function headline(checks: Check[]): string {
 
 function report(checks: Check[]): string {
   const status = (c: Check) => (c.ok ? 'ok' : c.inconclusive ? 'sem resposta' : '**mudou**');
+  const cell = (value: string) => value.replaceAll('|', '&#124;').replace(/\r\n|\r|\n/g, '<br>');
   const lines = [
     `## Vigia do Lattes: ${headline(checks)}`,
     '',
@@ -192,7 +195,7 @@ function report(checks: Check[]): string {
     '',
     '| Conferência | Resultado | Detalhe |',
     '| --- | --- | --- |',
-    ...checks.map((c) => `| ${c.name} | ${status(c)} | ${c.detail} |`),
+    ...checks.map((c) => `| ${cell(c.name)} | ${status(c)} | ${cell(c.detail)} |`),
     '',
     ...(unreached(checks).length
       ? [
@@ -224,5 +227,10 @@ const md = report(results);
 const out = arg('--saida');
 if (out) writeFileSync(out, `${md}\n`);
 console.log(md);
-for (const c of unreached(results)) console.log(`::warning title=${c.name}::${c.detail}`);
+const escapeCommand = (value: string) =>
+  value.replaceAll('%', '%25').replaceAll('\r', '%0D').replaceAll('\n', '%0A');
+const escapeProperty = (value: string) =>
+  escapeCommand(value).replaceAll(':', '%3A').replaceAll(',', '%2C');
+for (const c of unreached(results))
+  console.log(`::warning title=${escapeProperty(c.name)}::${escapeCommand(c.detail)}`);
 process.exitCode = changed(results).length ? 1 : 0;
