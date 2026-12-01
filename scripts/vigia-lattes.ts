@@ -45,7 +45,7 @@ interface Check {
 }
 
 const UA = 'lattes-editor vigia (https://github.com/rlueder/lattes-editor)';
-/** O CNPq às vezes demora; mais que isso é conexão pendurada, e conta como falha. */
+/** Limite por tentativa; timeout não se repete e é inconclusivo só no Portal Memória. */
 const TIMEOUT_MS = 60_000;
 /** Tentativas para um erro de rede (DNS, TLS, conexão derrubada) e a espera entre elas. */
 const ATTEMPTS = 3;
@@ -64,7 +64,8 @@ async function fetchBytes(url: string): Promise<{ bytes: Uint8Array; res: Respon
       });
       return { bytes: new Uint8Array(await res.arrayBuffer()), res };
     } catch (err) {
-      if (attempt >= ATTEMPTS) throw new FetchError(describeError(err), { cause: err });
+      if (attempt >= ATTEMPTS || (err instanceof Error && err.name === 'TimeoutError'))
+        throw new FetchError(describeError(err), { cause: err });
       await sleep(RETRY_WAIT_MS);
     }
   }

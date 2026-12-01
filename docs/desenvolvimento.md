@@ -157,7 +157,9 @@ O CNPq não avisa quando muda o Lattes. Duas coisas olham por ele:
   responde ao runner (erro de rede, HTTP 403, 429 ou 5xx), a linha sai como "sem
   resposta" com o motivo do erro, o job passa com um aviso e nenhuma issue é
   aberta se não houver outras falhas. HTTP 404/410 e erros locais continuam
-  causando falha e abrindo ou atualizando a issue.
+  causando falha e abrindo ou atualizando a issue. Cada tentativa tem limite
+  de 60 segundos. Erros de rede recebem até três tentativas, mas timeout não
+  se repete.
 - **O que fica atrás do login.** A extensão confere, só com leituras, o menu,
   um exemplar de cada formulário que o conector grava e as listas dos campos
   tipados (`src/bridge/contract.ts`), ao abrir o painel, quando o menu carrega

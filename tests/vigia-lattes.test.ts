@@ -103,6 +103,20 @@ describe('vigia do Lattes', () => {
     expect(process.exitCode).toBe(1);
   });
 
+  it.each([
+    [xsdUrl, 0],
+    [pageUrl, 0],
+    ['https://lattes.cnpq.br/', 1],
+  ])('não repete timeout em %s e mantém saída %i', async (target, exitCode) => {
+    fetchMock.mockImplementation(async (url) => {
+      if (String(url) === target) throw new DOMException('Tempo esgotado', 'TimeoutError');
+      return normalResponse(String(url));
+    });
+    expect(await run()).toContain('TimeoutError');
+    expect(fetchMock.mock.calls.filter(([url]) => String(url) === target)).toHaveLength(1);
+    expect(process.exitCode).toBe(exitCode);
+  });
+
   it('não oculta falha ao guardar o XSD alterado', async () => {
     vi.spyOn(process, 'argv', 'get').mockReturnValue([
       'node',
