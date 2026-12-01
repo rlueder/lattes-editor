@@ -468,6 +468,12 @@ Duas vigias, uma para cada lado do login:
   `schema/CurriculoLattes_12_09_2022.xsd`, o texto "atualizado em" e o link
   na página do Extrator, a foto do perfil (`servletrecuperafoto`) e a
   entrada do Lattes. Falhou, abre ou comenta uma issue `vigia-lattes`.
+  O Portal Memória (`memoria.cnpq.br`) abre no navegador e recusa o runner do
+  GitHub às vezes: em 1/12/2026 respondeu 404 e, no re-run, derrubou a
+  conexão, com o XSD idêntico ao do repositório. HTTP 403, 429, 5xx ou erro
+  de rede nessas duas conferências vira "sem resposta" e não abre issue por
+  si só. O relatório traz o motivo do erro de rede (`cause`). HTTP 404/410
+  e erros locais continuam causando falha.
 - **Atrás do login, na extensão.** `src/bridge/contract.ts` guarda o que o
   conector espera encontrar: os procedimentos linkados no menu
   (`pkg_ativ.lista`, `pkg_idioma.lista`, `pkg_resume.`) e, para cada
